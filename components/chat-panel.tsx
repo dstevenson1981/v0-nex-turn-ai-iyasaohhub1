@@ -65,32 +65,12 @@ export function ChatPanel() {
         }),
       });
 
-      const payload = await response.json();
-
       if (!response.ok) {
+        const payload = await response.json();
         throw new Error(payload.error ?? "The assistant could not respond.");
       }
 
-      const assistantMessages: ChatMessage[] = [];
-
-      if (payload.content) {
-        assistantMessages.push({
-          id: createId(),
-          role: "assistant",
-          content: payload.content,
-        });
-      }
-
-      for (const toolEvent of payload.toolEvents ?? []) {
-        assistantMessages.push({
-          id: createId(),
-          role: "assistant",
-          content: "",
-          toolEvent,
-        });
-      }
-
-      setMessages((current) => [...current, ...assistantMessages]);
+      await readAssistantStream(response);
     } catch (error) {
       const message =
         error instanceof Error
@@ -107,6 +87,63 @@ export function ChatPanel() {
       ]);
     } finally {
       setIsLoading(false);
+    }
+  }
+
+  async function readAssistantStream(response: Response) {
+    const reader = response.body?.getReader();
+
+    if (!reader) {
+      throw new Error("The assistant response was empty.");
+    }
+
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    while (true) {
+      const { done, value } = await reader.read();
+
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+
+      for (const line of lines) {
+        handleStreamLine(line);
+      }
+    }
+
+    if (buffer.trim()) {
+      handleStreamLine(buffer);
+    }
+  }
+
+  function handleStreamLine(line: string) {
+    if (!line.trim()) return;
+
+    const event = JSON.parse(line) as
+      | { type: "message"; content: string }
+      | { type: "tool"; event: ToolEvent }
+      | { type: "error"; error: string }
+      | { type: "done" };
+
+    if (event.type === "message" && event.content.trim()) {
+      setMessages((current) => [
+        ...current,
+        { id: createId(), role: "assistant", content: event.content },
+      ]);
+    }
+
+    if (event.type === "tool") {
+      setMessages((current) => [
+        ...current,
+        { id: createId(), role: "assistant", content: "", toolEvent: event.event },
+      ]);
+    }
+
+    if (event.type === "error") {
+      throw new Error(event.error);
     }
   }
 

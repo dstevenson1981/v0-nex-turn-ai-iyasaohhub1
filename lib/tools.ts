@@ -12,11 +12,9 @@ export type ToolResponse<T> =
   | { ok: true; data: T }
   | { ok: false; error: { code: ToolErrorCode; message: string } };
 
-export type ToolResult =
-  | ToolResponse<TrackingResult>
-  | ToolResponse<ReturnResult>
-  | ToolResponse<ExchangeResult>
-  | ToolResponse<ReplacementResult>;
+export type ToolResult = ToolResponse<
+  TrackingResult | ReturnResult | ExchangeResult | ReplacementResult
+>;
 
 export type TrackingResult = {
   orderNumber: string;
